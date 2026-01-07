@@ -1,0 +1,69 @@
+version: '3.8'
+services:
+  # 1. 你的应用
+  app-8082:
+    image: digital-twin-app:v1
+    # 关键：告诉 Docker 去当前目录找 Dockerfile 构建，docker compose build --no-cache app-8082才有效
+    build: .
+    ports:
+      - "8082:8082"
+    environment:
+      # Docker Compose 启动时，Docker 会在后台启动一个内部 DNS 服务器, 只需要知道服务名redis就能找到服务ip
+      # Spring Boot 启动时，会自动把环境变量 SPRING_DATA_REDIS_HOST 映射到配置文件中的 spring.data.redis.host
+      # 这是spring boot为了适应云环境指定的标准，环境变量（Environment Variables）
+      - SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - SPRING_KAFKA_STREAMS_BOOTSTRAP_SERVERS=kafka:9092
+      - SPRING_DATA_REDIS_HOST=redis
+      # Docker 内部，App 应该连 6379 ！！！
+      - SPRING_DATA_REDIS_PORT=6379
+      - APP_FILE_SOURCE_PATH=/app/data # 告诉容器往这里看，注意这是app-8082容器内部的路径，在wsl2上找不到，给camel用
+    volumes:
+      # 关键：把 Windows 本地路径 挂载到 容器路径
+      # 格式：宿主机绝对路径:容器内绝对路径
+      # 环境无关性：你不需要为了跑 Docker 去改代码里的路径。通过环境变量，你在 Windows 跑就传 C:/...，在 Linux 跑就传 /home/...。
+      # 实时交互：有了 volumes，你只要在 Windows 的文件夹里丢一个文件，容器里的 Camel 会立刻感知到并处理。这才是真正的“数字孪生”实时采集。
+      - ./src/main/resources/templates:/app/data
+    depends_on:
+      - kafka
+      - redis
+
+  # 2. Redis (不映射端口到宿主机，实现环境隔离)
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6380:6379"  # 可选：映射到宿主机的6380端口，避免和本地安装的Redis冲突
+    volumes:
+      - redis_data:/data  # 数据存在磁盘上，down 了也不会丢
+
+  # 3. Apache 官方 Kafka (KRaft 模式，不需要 Zookeeper)
+  kafka:
+    image: apache/kafka:latest
+    ports:
+      - "29092:29092" # 暴露出一个不同的端口给 IDE 用
+    environment:
+      # 角色：既是 Broker 也是 Controller
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: 'broker,controller'
+      #      NodeID@Hostname:Port
+      KAFKA_CONTROLLER_QUORUM_VOTERS: '1@kafka:9093'
+      # 监听器配置
+      KAFKA_LISTENERS: 'PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092'
+      KAFKA_INTER_BROKER_LISTENER_NAME: 'PLAINTEXT'
+      KAFKA_CONTROLLER_LISTENER_NAMES: 'CONTROLLER'
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: 'CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT'
+      # 关键：告诉 Kafka 如何向外宣告地址 App 连接 Kafka 时，会先请求 Metadata。Kafka 会告诉 App：“以后请访问 kafka:9092”
+      # 内部（App 连）用 kafka:9092
+      # 对应spring.kafka.bootstrap-servers: kafka:9092
+      KAFKA_ADVERTISED_LISTENERS: 'PLAINTEXT://kafka:9092,EXTERNAL://localhost:29092'
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_CLUSTER_ID: 'MkU3OEVBNTcwNTJENDM2Qk' # 随便一个 Base64 ID
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+
+# 命名卷，托管给docker，由 Docker 统一管理（在 WSL2 内部），需要如下集中声明
+# Redis 对性能要求高
+
+volumes:
+  redis_data:
+  kafka_data:

@@ -1,0 +1,32 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: digital-twin-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: digital-twin
+  template:
+    metadata:
+      labels:
+        app: digital-twin
+    spec:
+      containers:
+        - name: app-container
+          image: nicolejiang13/digital-twin-app:v1 # 👈 刚才推上去的名字
+          ports:
+            - containerPort: 8082
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: digital-twin-service
+spec:
+  selector:
+    app: digital-twin
+  ports:
+    - protocol: TCP
+      port: 8082 #Service 端口（K8s 内部门脸）
+      targetPort: 8082
+  type: NodePort # 👈 关键：让宿主机能访问到，到wsl2这一层，注意8082依旧是内部是，真正端口随机分配默认在 30000-32767 之间

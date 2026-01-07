@@ -1,0 +1,41 @@
+server:
+  port: 8082
+spring:
+  application:
+    name: digital-twin-app  # 加上这个也可以，因为它是 fallback 默认值
+  data:
+    redis:
+      # 如果没配环境变量，默认连 localhost，否则用docker-compose传进来的redis服务名
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      # 如果没配环境变量，默认连 6380 (对应你映射出的端口)，否则用docker-compose传进来的6379端口
+      port: ${SPRING_DATA_REDIS_PORT:6380}
+  kafka:
+    # 如果没配环境变量，默认连 localhost:29092，否则用docker-compose传进来的kafka服务名和端口
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
+    streams:
+      application-id: forklift-streams-processor  # 核心：必须设置
+#      下面的配置可以不写，默认使用上级的
+#      bootstrap-servers: localhost:9092
+      # kstream遇到反序列化错误时，记录日志并继续处理下一条，而不是崩溃
+      properties:
+        default.deserialization.exception.handler: org.apache.kafka.streams.errors.LogAndContinueExceptionHandler
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+    consumer:
+      group-id: digital-twin-service
+      auto-offset-reset: earliest
+      # 它是“盾牌”。它的存在是为了确保：即使反序列化失败，Consumer 也不会卡死在某一条消息上死循环。它负责捕获异常并标记。
+      key-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      #      这种嵌套在 properties 里的参数，优先级极高
+      properties:
+        # 这是真正的“工人”。StringDeserializer 处理 Key（通常是 ID），JsonDeserializer 处理 Value。它们只负责干活，报错了由外壳兜着。
+        spring.deserializer.key.delegate.class: org.apache.kafka.common.serialization.StringDeserializer
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
+        # 这是告诉 JsonDeserializer：“不管你收到什么，都尝试把它转成 ForkliftEvent 这个类”。
+        # 如果没有这一行，当 Header 里没有类型信息时，Kafka 会不知道该转成哪个类而报错。
+        spring.json.value.default.type: com.nicole.kafkaspring.entity.ForkliftEvent
+        #  出于安全考虑，Kafka 不允许随意反序列化任何包下的类。"*" 表示“我这都是自家数据，全信任”。
+        spring.json.trusted.packages: "*"
+

@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: digital-twin-service
+spec:
+  selector:
+    app: digital-twin # 👈 自动寻找带有这个标签的 Pod，并把它们拉进“群聊”，分配请求到pods
+  ports:
+    - protocol: TCP
+      port: 80 #K8s 会给这个服务分配一个虚拟 IP。集群里的其他 Pod（比如你的 Kafka 或另一个 App）可以通过 http://digital-twin-service:80 访问它
+      targetPort: 8082 # 容器内部端口, 映射containerPort
+  type: ClusterIP # 仅集群内部访问

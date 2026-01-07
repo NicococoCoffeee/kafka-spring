@@ -1,0 +1,34 @@
+#生产pod，它负责创建出带有 app: digital-twin 这个标签的 Pod。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: digital-twin-app
+  labels:
+    app: digital-twin
+spec:
+  replicas: 2 # 👈 你的计划：高可用！死了一个，另一个顶上
+  selector:
+    matchLabels:
+      app: digital-twin #负责监控脑门上有这个名牌的 Pod，Deployment 的本质是一个控制器。如果你配了 replicas: 5，但它发现只有 4 个，它就会立刻根据 template 里的模板再生产一个。”
+  template:
+    metadata:
+      labels:
+        app: digital-twin #pod的标签，每一个被生产出来的 Pod 屁股上都会贴上这个标签，和上面的 selector 对应
+    spec:
+      containers:
+        - name: digital-twin-container
+          image: nicolejiang13/digital-twin-app:v1 # 👈 必须是从仓库拉取的镜像
+          ports:
+            - containerPort: 8082
+          env: # 👈 还是熟悉的环境变量注入
+            - name: SPRING_KAFKA_BOOTSTRAP_SERVERS
+              value: "kafka-service:9092" # 注意：这里连的是 K8s 的 Service 名
+            - name: SPRING_DATA_REDIS_HOST
+              value: "redis-service"
+          resources: # 👈 工业级必备：资源限制，防止 OOM
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
